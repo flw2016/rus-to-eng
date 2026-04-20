@@ -1,26 +1,64 @@
+#include <unistd.h>
 #include <libevdev-1.0/libevdev/libevdev.h>
 #include <iostream>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
+#include <memory>
 
-struct libevdev *dev = NULL;
-	int fd;
+struct libevdev_deleter{
+	void operator()(libevdev* ptr)const{
+		if(ptr != nullptr) libevdev_free(ptr);
+	}
+};
+
+class FileDescriptor {
+public:
+    int fd_;
+    FileDescriptor(const char* path, int flags) : fd_(open(path, flags)) {}
+    ~FileDescriptor() { if (fd_ != -1) close(fd_); }
+    int get() const { return fd_; }
+    bool valid() const { return fd_ != -1; }
+};
+class device_grabber{
+private:
+	libevdev* dev_;
+	int grab_rc;
+public:
+	device_grabber(libevdev* dev) {
+		dev_ = dev;
+		grab_rc = libevdev_grab(dev_, LIBEVDEV_GRAB);
+	}
+	~device_grabber() {
+		libevdev_grab(dev_, LIBEVDEV_UNGRAB);
+	}
+	void check_rc(){
+		if(grab_rc < 0) std::cerr << "Error to take a device!";
+	}
+};
+
+int main(){
 	int rc = 1;
-	int main(){
-	fd = open("/dev/input/event0", O_RDONLY|O_NONBLOCK);
-	rc = libevdev_new_from_fd(fd, &dev);
+
+	using libevdev_ptr = std::unique_ptr<libevdev, libevdev_deleter>;
+	libevdev_ptr dev(nullptr);
+	FileDescriptor fd("/dev/input/event0", O_RDONLY|O_NONBLOCK);
+	libevdev* raw_dev = nullptr;
+	rc = libevdev_new_from_fd(fd.fd_, &raw_dev);
 	if (rc < 0) {
 	        std::cerr << "Failed to init libevdev \n";
 	        return(1);
 	}
-	std::cout<<"Input device name: " << libevdev_get_name(dev);
-	std::cout<<" Input device ID: " << libevdev_get_id_bustype(dev) <<
-		   " id_vendor: "       << libevdev_get_id_vendor(dev) <<
-		   " id_product: "      << libevdev_get_id_product(dev)<<"\n";
+	dev.reset(raw_dev);
+	device_grabber grabber(dev.get());
+	grabber.check_rc();
+	std::cout<<"Input device name: " << libevdev_get_name(dev.get());
+	std::cout<<" Input device ID: " << libevdev_get_id_bustype(dev.get()) <<
+		   " id_vendor: "       << libevdev_get_id_vendor(dev.get()) <<
+		   " id_product: "      << libevdev_get_id_product(dev.get())<<"\n";
 	do {
 	        struct input_event ev;
-	        rc = libevdev_next_event(dev, LIBEVDEV_READ_FLAG_NORMAL, &ev);
+	        rc = libevdev_next_event(dev.get(), LIBEVDEV_READ_FLAG_NORMAL, &ev);
 	        if (rc == 0){
 			auto event_type = libevdev_event_type_get_name(ev.type);
 			auto event_code = libevdev_event_code_get_name(ev.type, ev.code);
@@ -31,6 +69,6 @@ struct libevdev *dev = NULL;
 	                       event_value << "\n";
 			if (ev.code == KEY_ESC && ev.value == 1) break;
 		}
+		else if (rc == -EAGAIN) usleep(1000);
 	} while (rc == 1 || rc == 0 || rc == -EAGAIN);
-	libevdev_free(dev);
 }
