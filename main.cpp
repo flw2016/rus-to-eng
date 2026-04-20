@@ -1,3 +1,4 @@
+#include <unordered_map>
 #include <unistd.h>
 #include <libevdev-1.0/libevdev/libevdev.h>
 #include <iostream>
@@ -5,6 +6,18 @@
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
 #include <memory>
+#include <string>
+
+std::unordered_map <int, std::string> visual_map = {
+	{KEY_A, "0I0"}, {KEY_B, "u"}, {KEY_C, "c"}, {KEY_D, "B"},
+	{KEY_E, "y"}, {KEY_F, "a"}, {KEY_G, "n"}, {KEY_H, "p"},
+	{KEY_I, "III"}, {KEY_J, "o"}, {KEY_K, "JI"}, {KEY_L, "g"},
+	{KEY_M, "b"}, {KEY_N, "T"}, {KEY_O, "III,"}, {KEY_P, "3"},
+	{KEY_Q, "`u"}, {KEY_R, "K"}, {KEY_S, "bl"}, {KEY_T, "e"},
+	{KEY_U, "r"}, {KEY_V, "M"}, {KEY_W, "u,"}, {KEY_X, "4"},
+	{KEY_Y, "H"}, {KEY_Z, "9I"}, {KEY_COMMA, "6"}, {KEY_DOT, "I0"},
+	{KEY_SEMICOLON, "}I{"}, {KEY_APOSTROPHE, "3"}, {KEY_LEFTBRACE, "x"}, {KEY_RIGHTBRACE, "`b"}
+};
 
 struct libevdev_deleter{
 	void operator()(libevdev* ptr)const{
@@ -68,6 +81,7 @@ int main(){
 	                       event_code << "+" <<
 	                       event_value << "\n";
 			if (ev.code == KEY_ESC && ev.value == 1) break;
+			if (visual_map.find(ev.code) != visual_map.end()) std::cout <<"\n"<< visual_map[ev.code] <<"\n";
 		}
 		else if (rc == -EAGAIN) usleep(1000);
 	} while (rc == 1 || rc == 0 || rc == -EAGAIN);
