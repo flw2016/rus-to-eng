@@ -8,6 +8,8 @@
 #include <linux/input-event-codes.h>
 #include <memory>
 #include <string>
+#include <glob.h>
+#include <cstring>
 
 struct key_instruct{
 	int key_code;
@@ -104,6 +106,13 @@ void send_letters(libevdev_uinput *uidev, int code, int value){
 
 int main(){
 	int rc = 1;
+	bool find_keyboard = false;
+	glob_t glob_result;
+	std::string varmilo_path;
+	if (glob("/dev/input/event*", 0, NULL, &glob_result) != 0) {
+		std::cerr << "Failed to find any event devices\n";
+		return 1;
+	}
 	struct libevdev *fake_dev = libevdev_new();
 	libevdev_set_name(fake_dev, "My Virtual Device");
 	libevdev_enable_event_type(fake_dev, EV_KEY);
@@ -115,13 +124,26 @@ int main(){
 	sleep(1);
 	using libevdev_ptr = std::unique_ptr<libevdev, libevdev_deleter>;
 	libevdev_ptr dev(nullptr);
-	FileDescriptor fd("/dev/input/event0", O_RDONLY|O_NONBLOCK);
+	for(int i = 0; i < glob_result.gl_pathc; i++){
+		const char* path = glob_result.gl_pathv[i];
+		FileDescriptor fd(path, O_RDONLY|O_NONBLOCK);
+		if(!fd.valid()) continue;
+		libevdev* raw_dev = nullptr;
+		rc = libevdev_new_from_fd(fd.get(), &raw_dev);
+		if (rc < 0) {
+	        	std::cerr << "Failed to init libevdev \n";
+	        	return(1);
+		}
+		dev.reset(raw_dev);
+		if(libevdev_get_name(dev.get())==nullptr) {continue;}
+
+		if(strstr(libevdev_get_name(dev.get()), "Varmilo") != nullptr){find_keyboard = true; varmilo_path = path; libevdev_free(raw_dev); break;}
+		libevdev_free(raw_dev);
+	}
+	if(find_keyboard == false){std::cerr << "Failed to find your Varmillo keyboard!"; return(1);}
+	FileDescriptor fd(varmilo_path.c_str(), O_RDONLY|O_NONBLOCK);
 	libevdev* raw_dev = nullptr;
 	rc = libevdev_new_from_fd(fd.get(), &raw_dev);
-	if (rc < 0) {
-	        std::cerr << "Failed to init libevdev \n";
-	        return(1);
-	}
 	dev.reset(raw_dev);
 	device_grabber grabber(dev.get());
 	grabber.check_rc();
@@ -139,7 +161,7 @@ int main(){
 	                std::cout<<"Event: " <<
 	                       event_type << "+" <<
 	                       event_code << "+" <<
-	                       event_value << "\n";
+	                        event_value << "\n";
 			if (ev.code == KEY_ESC && ev.value == 1) break;
 			if (visual_map.find(ev.code) != visual_map.end()) {
 				send_letters(uidev, ev.code, ev.value);
@@ -149,4 +171,5 @@ int main(){
 		else if (rc == -EAGAIN) usleep(1000);
 	} while (rc == 1 || rc == 0 || rc == -EAGAIN);
 	libevdev_uinput_destroy(uidev);
+	globfree(&glob_result);
 }
