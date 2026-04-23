@@ -98,9 +98,21 @@ public:
 
 void send_letters(libevdev_uinput *uidev, int code, int value){
 	for(char key : visual_map[code]){
+		if(char_to_key[key].needs_shift){
+			libevdev_uinput_write_event(uidev, EV_KEY, KEY_LEFTSHIFT, 1);
+			libevdev_uinput_write_event(uidev, EV_SYN, SYN_REPORT, 0);
+			std::cout<<"Успешно отправлена: "<< key << " с кодом: "<<value;
+			usleep(5000);
+		}
 		libevdev_uinput_write_event(uidev, EV_KEY, char_to_key[key].key_code, value);
 		libevdev_uinput_write_event(uidev, EV_SYN, SYN_REPORT, 0);
 		std::cout<<"Успешно отправлена: "<< key << " с кодом: "<<value;
+		if(char_to_key[key].needs_shift){
+			libevdev_uinput_write_event(uidev, EV_KEY, KEY_LEFTSHIFT, 0);
+			libevdev_uinput_write_event(uidev, EV_SYN, SYN_REPORT, 0);
+			std::cout<<"Успешно отправлена: "<< key << " с кодом: "<<value;
+			usleep(5000);
+		}
 	}
 }
 
@@ -127,6 +139,7 @@ int main(){
 	for(int i = 0; i < glob_result.gl_pathc; i++){
 		const char* path = glob_result.gl_pathv[i];
 		FileDescriptor fd(path, O_RDONLY|O_NONBLOCK);
+		libevdev_ptr temp_dev(nullptr);
 		if(!fd.valid()) continue;
 		libevdev* raw_dev = nullptr;
 		rc = libevdev_new_from_fd(fd.get(), &raw_dev);
@@ -134,11 +147,10 @@ int main(){
 	        	std::cerr << "Failed to init libevdev \n";
 	        	return(1);
 		}
-		dev.reset(raw_dev);
-		if(libevdev_get_name(dev.get())==nullptr) {continue;}
+		temp_dev.reset(raw_dev);
+		if(libevdev_get_name(temp_dev.get())==nullptr) {continue;}
 
-		if(strstr(libevdev_get_name(dev.get()), "Varmilo") != nullptr){find_keyboard = true; varmilo_path = path; libevdev_free(raw_dev); break;}
-		libevdev_free(raw_dev);
+		if(strstr(libevdev_get_name(temp_dev.get()), "Varmilo") != nullptr){std::cout << libevdev_get_name(temp_dev.get());find_keyboard = true; varmilo_path = path; break;}
 	}
 	if(find_keyboard == false){std::cerr << "Failed to find your Varmillo keyboard!"; return(1);}
 	FileDescriptor fd(varmilo_path.c_str(), O_RDONLY|O_NONBLOCK);
